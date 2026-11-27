@@ -54,10 +54,11 @@ fails if any entity state is rewritten.
 | 1.1 | Fan select and power buttons only with a local account; API keys get a read-only fan sensor. |
 | 1.2 | **Reconfigure** adds, replaces or removes credentials. |
 | 1.3 | Redirects are refused (credentials are never sent to another URL); disks not yet in a pool get entities. |
+| 1.4 | Requires Home Assistant 2026.11; built for the 2026.12 device-info and validation changes. |
 
 ## Requirements
 
-- Home Assistant **2026.8.0** or newer.
+- Home Assistant **2026.11.0** or newer.
 - A UniFi Drive / UNAS device reachable on the local network.
 - A UniFi **API key** or a local UniFi OS account.
 

@@ -93,9 +93,7 @@ class UnifiDriveEntity(CoordinatorEntity[UnifiDriveCoordinator]):
             manufacturer="Ubiquiti",
             name=coordinator.config_entry.title,
             configuration_url=coordinator.client.url,
-            # mypy can't unpack a partial TypedDict into the pre-2026.12 TypedDict
-            # DeviceInfo; strict mode reports this ignore as unused once it's gone.
-            **extra,  # type: ignore[typeddict-item]
+            **extra,
         )
 
 
