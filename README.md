@@ -55,10 +55,11 @@ fails if any entity state is rewritten.
 | 1.2 | **Reconfigure** adds, replaces or removes credentials. |
 | 1.3 | Redirects are refused (credentials are never sent to another URL); disks not yet in a pool get entities. |
 | 1.4 | Requires Home Assistant 2026.11; built for the 2026.12 device-info and validation changes. |
+| 1.5 | Requires Home Assistant 2026.12; a switched-off NAS is logged at info level, not as an error on every poll. |
 
 ## Requirements
 
-- Home Assistant **2026.11.0** or newer.
+- Home Assistant **2026.12.0** or newer.
 - A UniFi Drive / UNAS device reachable on the local network.
 - A UniFi **API key** or a local UniFi OS account.
 

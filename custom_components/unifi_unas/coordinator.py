@@ -12,7 +12,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailedUnreachable
 
 from .api import CannotConnect, InvalidAuth, UnifiDriveClient, UnifiDriveError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
@@ -62,7 +62,9 @@ class UnifiDriveCoordinator(DataUpdateCoordinator[UnasData]):
             if self._failures == 1 and self.data is not None:
                 _LOGGER.debug("Poll failed once, keeping last data: %s", err)
                 return self.data
-            raise UpdateFailed(str(err)) from err
+            # A NAS that is off (the Wake-on-LAN case) is expected, not an
+            # error: Home Assistant logs this one at info, not on every poll.
+            raise UpdateFailedUnreachable(str(err)) from err
 
         self._failures = 0
         self.raw = {"storage": storage, "device_info": device_info, "network_io": network_io, "fan": fan}

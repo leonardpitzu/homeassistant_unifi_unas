@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.unifi_unas.api import CannotConnect, InvalidAuth
@@ -132,6 +133,8 @@ async def test_outage_handling(
     await tick()
     assert _state(hass, "overall_status") == STATE_UNAVAILABLE
     assert _state(hass, "device_online") == STATE_OFF
+    # An unreachable NAS is reported as such, which Home Assistant logs at info.
+    assert isinstance(entry.runtime_data.last_exception, UpdateFailedUnreachable)
 
     client.async_get_storage.side_effect = None
     await tick()
