@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -63,6 +63,13 @@ CURRENT_KEYS = CurrentKeys(
 )
 
 
+class _ReportedDeviceInfo(TypedDict, total=False):
+    """Device fields the NAS reported; an absent key keeps the registry value."""
+
+    model: str
+    sw_version: str
+
+
 class UnifiDriveEntity(CoordinatorEntity[UnifiDriveCoordinator]):
     """Base entity bound to the console device."""
 
@@ -72,19 +79,24 @@ class UnifiDriveEntity(CoordinatorEntity[UnifiDriveCoordinator]):
         """Initialize with a unique-ID key below the device."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.device_id}_{key}"
+        # Only pass what is known: a None here would wipe the registry value
+        # when the NAS is off at startup. Built in one call because DeviceInfo
+        # is a dataclass since HA 2026.12 (setting keys afterwards is deprecated).
+        extra: _ReportedDeviceInfo = {}
+        if (data := coordinator.data) is not None:
+            if data.model:
+                extra["model"] = data.model
+            if data.sw_version:
+                extra["sw_version"] = data.sw_version
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.device_id)},
             manufacturer="Ubiquiti",
             name=coordinator.config_entry.title,
             configuration_url=coordinator.client.url,
+            # mypy can't unpack a partial TypedDict into the pre-2026.12 TypedDict
+            # DeviceInfo; strict mode reports this ignore as unused once it's gone.
+            **extra,  # type: ignore[typeddict-item]
         )
-        # Only set what is known: a None here would wipe the registry value
-        # when the NAS is off at startup.
-        if (data := coordinator.data) is not None:
-            if data.model:
-                self._attr_device_info["model"] = data.model
-            if data.sw_version:
-                self._attr_device_info["sw_version"] = data.sw_version
 
 
 class PoolEntity(UnifiDriveEntity):
