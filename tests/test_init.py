@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -68,6 +68,7 @@ async def test_setup_creates_entities(hass: HomeAssistant, client: AsyncMock, en
         f"{POOL}_pool_capacity": "22331.72",
         f"{POOL}_pool_available": "13752.74",
         f"{POOL}_pool_problem": STATE_OFF,
+        f"{POOL}_pool_scrub_status": "idle",
         f"{HDD1}_drive_status": "optimal",
         f"{HDD1}_drive_temperature": "42.0",
         "cache_sn000005_drive_life_span": "90",
@@ -77,13 +78,17 @@ async def test_setup_creates_entities(hass: HomeAssistant, client: AsyncMock, en
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    # API key only: 12 device + fan + 6 pool + 6 x 4 HDD + 7 x 2 SSD sensors, 3 binary, no controls
-    assert len(entries) == 13 + 6 + 24 + 14 + 3
+    # API key only: 12 device + fan + 7 pool + 6 x 4 HDD + 7 x 2 SSD sensors, 3 binary, no controls
+    assert len(entries) == 13 + 7 + 24 + 14 + 3
     assert not registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{HDD1}_drive_life_span")
 
     status = hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{HDD1}_drive_status"))
     assert status.attributes["raw_health"] == "optimal"
     assert status.attributes["model"] == "ST8000VN004-3CP101"
+    scrub = hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{POOL}_pool_scrub_status"))
+    assert scrub.name == "UniFi Drive (192.0.2.10) Pool 1 Data Scrub"
+    assert scrub.attributes["last_result"] == "optimal"
+    assert scrub.attributes["next_run"] == datetime(2026, 4, 1, tzinfo=UTC)
     fan = hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_fan_mode"))
     assert fan.state == "Balance"
     assert not registry.async_get_entity_id("select", DOMAIN, f"{MAC}_fan_mode")
@@ -347,6 +352,22 @@ async def test_migrate_from_future_fails(hass: HomeAssistant, client: AsyncMock)
     entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data=ENTRY_DATA, version=3)
     await _setup(hass, entry)
     assert entry.state is ConfigEntryState.MIGRATION_ERROR
+
+
+async def test_entry_methods_return_none(hass: HomeAssistant, client: AsyncMock) -> None:
+    """Migrate, setup and unload return None (HA 2026.11 contract); a failed unload still fails."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data=ENTRY_DATA, version=1)
+    with patch("homeassistant.config_entries.report_usage") as report:
+        await _setup(hass, entry)
+        assert entry.state is ConfigEntryState.LOADED
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not [call for call in report.call_args_list if "returns a boolean" in str(call.args)]
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=False)):
+        assert not await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.FAILED_UNLOAD
 
 
 async def test_volatile_fields_write_nothing(

@@ -50,6 +50,7 @@ CURRENT_KEYS = CurrentKeys(
             "pool_capacity",
             "pool_used",
             "pool_available",
+            "pool_scrub_status",
             "pool_problem",
             "drive_status",
             "drive_temperature",

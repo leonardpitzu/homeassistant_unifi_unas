@@ -4,7 +4,8 @@ Everything an entity shows is computed here once, so entity properties are
 plain attribute reads. Payload shapes (Drive 4.x, UniFi OS 5-6):
 
 - ``storage``: ``pools[]`` (``id``, ``number``, ``status``, ``capacity``,
-  ``usage`` in bytes, ``raidGroups[].progress``, ``cache.status``),
+  ``usage`` in bytes, ``raidGroups[].progress``, ``cache.status``,
+  ``dataScrubbing.{status,lastTaskRun.{status,finishedAt},nextRun}``),
   ``disks[]`` (pool members, linked by ``poolId``) and ``cacheSlots[]``
   (SSD cache), both with ``slotId``, ``type``, ``serial``, ``state``,
   ``healthScore``, ``temperature``, ``powerOnHours``, ``size``, ...
@@ -53,6 +54,24 @@ class Drive:
 
 
 @dataclass(frozen=True, slots=True)
+class Scrub:
+    """A pool's data scrub: what it is doing now, how the last run ended, when the next starts.
+
+    Only ``idle`` / ``optimal`` have been seen on a real NAS; other values pass
+    through unchanged, and only a last result with a problem word counts as failed.
+    """
+
+    status: str | None
+    last_result: str | None
+    last_run: datetime | None
+    next_run: datetime | None
+
+    @property
+    def failed(self) -> bool:
+        return _health(self.last_result) == "degraded"
+
+
+@dataclass(frozen=True, slots=True)
 class Pool:
     """One storage pool."""
 
@@ -63,6 +82,7 @@ class Pool:
     capacity: int | None
     usage: int | None
     rebuild_progress: float | None
+    scrub: Scrub | None
     drives: tuple[Drive, ...]
 
     @property
@@ -85,7 +105,8 @@ class Pool:
 
     @property
     def problem(self) -> bool:
-        return self.status == "degraded" or self.at_risk_drive_count > 0
+        scrub_failed = self.scrub is not None and self.scrub.failed
+        return self.status == "degraded" or self.at_risk_drive_count > 0 or scrub_failed
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,9 +149,10 @@ class UnasData:
 
     @property
     def storage_problem(self) -> bool:
-        return (
-            self.overall_status == "degraded" or self.cache_status == "degraded" or self.at_risk_disk_count > 0
-        )
+        # Pool problems cover degraded pools and failed scrubs; the disk count
+        # adds cache and unassigned drives.
+        pool_problem = any(pool.problem for pool in self.pools.values())
+        return pool_problem or self.cache_status == "degraded" or self.at_risk_disk_count > 0
 
     @property
     def average_disk_temperature(self) -> float | None:
@@ -206,6 +228,7 @@ def parse(
             capacity=_int(raw.get("capacity")),
             usage=_int(raw.get("usage")),
             rebuild_progress=_rebuild_progress(raw),
+            scrub=_scrub(raw),
             drives=tuple(_drive(d, key, name, i) for i, d in enumerate(members)),
         )
         cache_status = cache_status or _health(_dict(raw.get("cache")).get("status"))
@@ -275,6 +298,22 @@ def _rebuild_progress(pool: dict[str, Any]) -> float | None:
     ]
     known = [v for v in values if v is not None]
     return round(max(known), 1) if known else None
+
+
+def _scrub(pool: dict[str, Any]) -> Scrub | None:
+    """The pool's data scrub, or None when the firmware does not report one.
+
+    ``estimate`` is left out: it would change on every poll while a scrub runs.
+    """
+    if not isinstance(raw := pool.get("dataScrubbing"), dict):
+        return None
+    last = _dict(raw.get("lastTaskRun"))
+    return Scrub(
+        status=_text(raw.get("status")),
+        last_result=_text(last.get("status")),
+        last_run=_timestamp(last.get("finishedAt")),
+        next_run=_timestamp(raw.get("nextRun")),
+    )
 
 
 def _health(value: Any) -> str | None:

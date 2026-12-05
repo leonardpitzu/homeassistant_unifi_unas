@@ -58,7 +58,7 @@ class OnlineSensor(UnifiDriveEntity, BinarySensorEntity):
 
 
 class StorageProblemSensor(UnifiDriveEntity, BinarySensorEntity):
-    """Any pool or the cache degraded, or any drive at risk."""
+    """Any pool or the cache degraded, any drive at risk, or a failed data scrub."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key = "storage_problem"
@@ -74,7 +74,7 @@ class StorageProblemSensor(UnifiDriveEntity, BinarySensorEntity):
 
 
 class PoolProblemSensor(PoolEntity, BinarySensorEntity):
-    """The pool is degraded or has a drive at risk."""
+    """The pool is degraded, has a drive at risk, or its last data scrub failed."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 

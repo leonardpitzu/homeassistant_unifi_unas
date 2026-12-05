@@ -28,8 +28,12 @@ from .entity import CURRENT_KEYS
 _LOGGER = logging.getLogger(__name__)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -> bool:
-    """Set up a UniFi Drive console from a config entry."""
+async def async_setup_entry(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -> None:
+    """Set up a UniFi Drive console from a config entry.
+
+    Entry methods return None and raise on failure (HA 2026.11 contract,
+    architecture discussion 1463); booleans are deprecated.
+    """
     verify_ssl = entry.data.get(CONF_VERIFY_SSL, False)
     client = UnifiDriveClient(
         async_get_clientsession(hass, verify_ssl=verify_ssl),
@@ -52,7 +56,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -
     _async_prune_controls(hass, entry, coordinator.has_account)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
-    return True
 
 
 def _async_prune_controls(hass: HomeAssistant, entry: UnifiDriveConfigEntry, has_account: bool) -> None:
@@ -72,24 +75,23 @@ def _async_prune_controls(hass: HomeAssistant, entry: UnifiDriveConfigEntry, has
             registry.async_remove(entity_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -> None:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
 
 
 async def _async_reload(hass: HomeAssistant, entry: UnifiDriveConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Migrate v1 entries (upstream layout) to the lean v2 layout.
 
     Drops discovery/snapshot/feature-flag keys, carries Wake-on-LAN over only
     when it was enabled, lets the old 30 s default poll fall back to the new
     default, and removes registry entries for entities v2 no longer provides.
+    Entries from a newer version never get here: HA refuses them first.
     """
-    if entry.version > 2:
-        return False
     if entry.version == 1:
         data_keys = (CONF_HOST, CONF_PORT, CONF_SSL, CONF_VERIFY_SSL, CONF_API_KEY, CONF_USERNAME, CONF_PASSWORD)
         data = {k: entry.data[k] for k in data_keys if k in entry.data}
@@ -109,7 +111,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 removed += 1
         hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
         _LOGGER.info("Migrated UniFi Drive entry to v2, removed %s obsolete entities", removed)
-    return True
 
 
 # v1 pool/drive keys that v2 dropped. Needed because some end in a current key

@@ -16,10 +16,10 @@ Version 1.0 is a rewrite focused on being cheap to run and easy to read.
 
 | | 0.8.x | 1.x |
 |---|---|---|
-| Integration code | ~15,100 lines | ~1,750 lines |
+| Integration code | ~15,100 lines | ~1,800 lines |
 | HTTP requests per poll | 3 (+3 every 10 min) | 4, in parallel |
 | Default poll interval | 30 s | 60 s |
-| Entities (UNAS 4, 4 HDD + 2 SSD cache, API key, Wake-on-LAN) | 92 | 61 |
+| Entities (UNAS 4, 4 HDD + 2 SSD cache, API key, Wake-on-LAN) | 92 | 62 |
 | Recorder rows per day (UNAS 4, measured) | ~85,000 | ~6,500 |
 | Long-term statistics series | 54 | 14 |
 
@@ -56,6 +56,7 @@ fails if any entity state is rewritten.
 | 1.3 | Redirects are refused (credentials are never sent to another URL); disks not yet in a pool get entities. |
 | 1.4 | Requires Home Assistant 2026.11; built for the 2026.12 device-info and validation changes. |
 | 1.5 | Requires Home Assistant 2026.12; a switched-off NAS is logged at info level, not as an error on every poll. |
+| 1.6 | Per-pool **Data Scrub** sensor; a failed scrub raises the problem sensors. Setup, unload and migration follow HA's return-`None` contract. |
 
 ## Requirements
 
@@ -155,7 +156,10 @@ long-term statistics.
 | Read / write throughput | MB/s | yes |
 
 **Per pool:** status (attribute `raw_status`), at-risk drive count, rebuild
-progress, capacity, used, available.
+progress, capacity, used, available, and data scrub when the firmware reports
+it: the scrub state as the NAS names it (`idle` while none runs), with the
+attributes `last_result`, `last_run` and `next_run`. They change once per scrub,
+so the sensor writes a row only when a scrub starts or ends.
 
 **Per drive** (pool members and cache SSDs): status (attributes `raw_health`,
 `media_type`, `model`, `firmware`), temperature (statistics), power-on hours,
@@ -166,8 +170,9 @@ their IDs once the NAS adds it; with several pools it appears under
 "Unassigned".
 
 **Binary sensors:** device connection (stays available, reports `off` when the
-NAS is unreachable), storage problem (any pool or the cache degraded, or any
-drive at risk), per pool problem.
+NAS is unreachable), storage problem (any pool or the cache degraded, any
+drive at risk, or a pool's last data scrub failed), per pool problem (the same,
+for that pool).
 
 **Fan profile:** read-only sensor (`Quiet` / `Balance` / `Cooling`) with an API
 key, a select with a local account.

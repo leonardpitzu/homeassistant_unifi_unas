@@ -1,8 +1,8 @@
 """Sensors for the UniFi Drive / UNAS integration.
 
 Recorder cost matters here: only values worth a long-term trend carry a
-``state_class``, and the few attributes are static per drive/pool, so a
-poll only writes rows for states that actually changed.
+``state_class``, and the few attributes change only with the hardware or a
+finished scrub, so a poll only writes rows for states that actually changed.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from homeassistant.helpers.typing import StateType
 from .const import FAN_PROFILES
 from .coordinator import UnifiDriveConfigEntry, UnifiDriveCoordinator
 from .entity import DriveEntity, PoolEntity, UnifiDriveEntity
-from .models import Drive, Pool, UnasData
+from .models import Drive, Pool, Scrub, UnasData
 
 PARALLEL_UPDATES = 0
 
@@ -43,6 +43,9 @@ class UnasSensorDescription[T](SensorEntityDescription):
 
     value_fn: Callable[[T], StateType]
     attrs_fn: Callable[[T], dict[str, Any]] | None = None
+    # Whether the entity is created at all, so values the firmware never
+    # reports do not become permanently unknown entities.
+    exists_fn: Callable[[T], bool] = lambda _: True
     label: str = ""
 
 
@@ -162,6 +165,13 @@ POOL_SENSORS: tuple[UnasSensorDescription[Pool], ...] = (
     UnasSensorDescription(key="pool_capacity", label="Capacity", value_fn=lambda p: p.capacity_gib, **_GIB),
     UnasSensorDescription(key="pool_used", label="Used", value_fn=lambda p: p.used_gib, **_GIB),
     UnasSensorDescription(key="pool_available", label="Available", value_fn=lambda p: p.available_gib, **_GIB),
+    UnasSensorDescription(
+        key="pool_scrub_status",
+        label="Data Scrub",
+        value_fn=lambda p: p.scrub.status if p.scrub else None,
+        attrs_fn=lambda p: _scrub_attributes(p.scrub),
+        exists_fn=lambda p: p.scrub is not None,
+    ),
 )
 
 DRIVE_SENSORS: tuple[UnasSensorDescription[Drive], ...] = (
@@ -190,6 +200,7 @@ DRIVE_SENSORS: tuple[UnasSensorDescription[Drive], ...] = (
         label="Remaining Life",
         native_unit_of_measurement=PERCENTAGE,
         value_fn=lambda d: d.life_span,
+        exists_fn=lambda d: d.life_span is not None,
     ),
     UnasSensorDescription(
         key="drive_capacity",
@@ -213,6 +224,13 @@ DRIVE_SENSORS: tuple[UnasSensorDescription[Drive], ...] = (
 )
 
 
+def _scrub_attributes(scrub: Scrub | None) -> dict[str, Any]:
+    """Last and next run; they change once per scrub, not per poll."""
+    if scrub is None:
+        return {}
+    return {"last_result": scrub.last_result, "last_run": scrub.last_run, "next_run": scrub.next_run}
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: UnifiDriveConfigEntry,
@@ -232,15 +250,11 @@ async def async_setup_entry(
         for pool in data.pools.values():
             if pool.key not in known:
                 known.add(pool.key)
-                entities.extend(PoolSensor(coordinator, pool, desc) for desc in POOL_SENSORS)
+                entities.extend(PoolSensor(coordinator, pool, desc) for desc in POOL_SENSORS if desc.exists_fn(pool))
         for drive in data.drives.values():
             if drive.key not in known:
                 known.add(drive.key)
-                entities.extend(
-                    DriveSensor(coordinator, drive, desc)
-                    for desc in DRIVE_SENSORS
-                    if desc.key != "drive_life_span" or drive.life_span is not None
-                )
+                entities.extend(DriveSensor(coordinator, drive, desc) for desc in DRIVE_SENSORS if desc.exists_fn(drive))
         if entities:
             async_add_entities(entities)
 

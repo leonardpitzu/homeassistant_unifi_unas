@@ -6,7 +6,7 @@ import copy
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
-from custom_components.unifi_unas.models import UnasData, parse
+from custom_components.unifi_unas.models import Scrub, UnasData, parse
 
 from .conftest import POOL, load
 
@@ -42,6 +42,12 @@ def test_real_payload() -> None:
     assert (pool.capacity_gib, pool.used_gib, pool.available_gib) == (22331.72, 8578.98, 13752.74)
     assert pool.rebuild_progress == 0.0
     assert pool.problem is False
+    assert pool.scrub == Scrub(
+        status="idle",
+        last_result="optimal",
+        last_run=datetime(2026, 1, 1, 12, 0, tzinfo=UTC),
+        next_run=datetime(2026, 4, 1, 0, 0, tzinfo=UTC),
+    )
     assert [d.name for d in pool.drives] == ["HDD 1", "HDD 2", "HDD 3", "HDD 4"]
 
     hdd = data.drives[f"{POOL}_sn000001"]
@@ -70,6 +76,31 @@ def test_problems_are_detected() -> None:
     assert data.storage_problem is True
 
 
+def test_scrub_states() -> None:
+    """A running scrub passes through; a failed last run is a pool problem."""
+    storage = load("storage")
+    scrub = storage["pools"][0]["dataScrubbing"]
+    scrub["status"] = "running"
+    scrub["lastTaskRun"]["status"] = "repairedWithErrors"
+    data = _parse(storage)
+    pool = data.pools[POOL]
+    assert pool.scrub is not None
+    assert (pool.scrub.status, pool.scrub.failed) == ("running", True)
+    assert pool.status == "healthy"
+    assert pool.problem is True
+    assert data.storage_problem is True
+
+    # An unknown result without a problem word is not an alarm.
+    scrub["lastTaskRun"]["status"] = "cancelled"
+    assert _parse(storage).pools[POOL].problem is False
+
+    # A scrub that never ran yet has no last result.
+    del scrub["lastTaskRun"]
+    pool = _parse(storage).pools[POOL]
+    assert pool.scrub is not None
+    assert (pool.scrub.last_result, pool.scrub.last_run, pool.problem) == (None, None, False)
+
+
 def test_status_mapping() -> None:
     """Unknown statuses pass through; problem words map to degraded."""
     storage = load("storage")
@@ -89,7 +120,7 @@ def test_sparse_payload() -> None:
     storage = {"pools": [{"status": "fullyOperational"}, "junk"], "disks": "junk", "cacheSlots": [{"healthScore": True}]}
     data = parse(storage, None, None, None)
     pool = data.pools["pool_1"]
-    assert (pool.capacity_gib, pool.available_gib, pool.rebuild_progress) == (None, None, None)
+    assert (pool.capacity_gib, pool.available_gib, pool.rebuild_progress, pool.scrub) == (None, None, None, None)
     assert data.usage_percent is None
     assert data.average_disk_temperature is None
     assert data.ssd_wear is None
