@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -96,7 +97,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         data_keys = (CONF_HOST, CONF_PORT, CONF_SSL, CONF_VERIFY_SSL, CONF_API_KEY, CONF_USERNAME, CONF_PASSWORD)
         data = {k: entry.data[k] for k in data_keys if k in entry.data}
         old = {**entry.data, **entry.options}
-        options = {k: old[k] for k in (CONF_SCAN_INTERVAL, CONF_WOL_BROADCAST, CONF_WOL_PORT) if k in old}
+        options: dict[str, Any] = {k: old[k] for k in (CONF_SCAN_INTERVAL, CONF_WOL_BROADCAST, CONF_WOL_PORT) if k in old}
         if old.get(CONF_SCAN_INTERVAL) == 30:
             options.pop(CONF_SCAN_INTERVAL)
         if old.get("wol_enabled") and old.get(CONF_WOL_MAC):
