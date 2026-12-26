@@ -1,4 +1,4 @@
-mypy==2.1.0
+mypy==2.5.0
 pytest-cov>=4.0
 # Home Assistant core's own test plugin, versioned like Home Assistant; matches hacs.json's minimum
 pytest-homeassistant==2026.12.0
